@@ -1,0 +1,41 @@
+# ==============================================================================
+# STM32H745I-DISCO Project .gitignore
+# ==============================================================================
+
+# --- Build artifacts ---
+build/
+*.o
+*.d
+*.lst
+*.su
+*.elf
+*.hex
+*.bin
+*.map
+
+# --- STM32CubeMX ---
+.mxproject
+
+# --- IDE / Editor ---
+.vscode/
+.idea/
+*.code-workspace
+.cproject
+.project
+.settings/
+
+# --- OS ---
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Editor swap / backup ---
+*.swp
+*.swo
+*~
+\#*\#
+.#*
+
+# --- Debug / flash tool sessions ---
+*.jlink
+*.cfg
