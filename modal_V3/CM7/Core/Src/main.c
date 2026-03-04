@@ -23,6 +23,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "canOpen.h"
+#include "estop.h"
 #include "vcu.h"
 /* USER CODE END Includes */
 
@@ -535,6 +536,9 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
 void StartDefaultTask(void *argument)
 {
   /* USER CODE BEGIN 5 */
+
+  /* Initialize ESTOP GPIO and state (relay safe before any CAN traffic) */
+  ESTOP_Init();
 
   /* Initialize CANopen SDO layer (must be after osKernelInitialize) */
   SDO_Init();

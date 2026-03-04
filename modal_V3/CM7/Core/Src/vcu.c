@@ -13,6 +13,7 @@
 #include "canSignal.h"
 #include "canTx.h"
 #include "cmsis_os.h"
+#include "estop.h"
 #include "steering.h"
 #include <string.h>
 
@@ -62,6 +63,7 @@ static void sendDriveData(void);
 static void processDriveCommand(void);
 static void sendAsiNodeCmd(uint8_t nodeId, float throttleCmd, float speedCmd);
 static void sendAsiCmd(void);
+static void sendEstopStatus(void);
 static void sendFaultReport(void);
 
 /* Exported functions --------------------------------------------------------*/
@@ -100,6 +102,9 @@ void VCU_ProcessRxMessage(uint32_t stdId, uint8_t *data, uint8_t dlc) {
     vcuAped = canExtract(data, &kxCanSignalAped);
     vcuPrnd = canExtract(data, &kxCanSignalPrnd);
     vcuBped = canExtract(data, &kxCanSignalBped);
+
+    /* Process ESTOP fields from 0x220 (resets comm timer, reads estopMode) */
+    ESTOP_ProcessRxMessage(data);
   }
 
   /* ASI heartbeat messages (0x238-0x23B) */
@@ -127,6 +132,10 @@ static void vTaskTelems100ms(void *argument) {
   (void)argument;
 
   for (;;) {
+    /* ESTOP checks — run before drive command processing */
+   	ESTOP_CheckGpioSwitch();
+    ESTOP_CheckCommTimeout();
+
     processDriveCommand();
     sendPosition(vcuSteerAngle);
 
@@ -143,6 +152,7 @@ static void vTaskTelems1000ms(void *argument) {
   for (;;) {
     asiCheckCommLoss();
     sendDriveData();
+    sendEstopStatus();
     sendFaultReport();
 
     osDelay(1000);
@@ -231,25 +241,63 @@ static void sendAsiCmd(void) {
 }
 
 /**
- * @brief  Send fault report on CAN ID 0x200 (FAULT_GEN).
- *         Packs per-node ASI CommLoss flags into bits 24-27.
+ * @brief  Send ESTOP status on CAN ID 0x204 (FAULT_GEN) — 1000ms rate.
+ *
+ *         Byte 0, bit layout:
+ *           Bit 0: ESTOP active  (OR of all sources)
+ *           Bit 1: Source — CAN comm loss
+ *           Bit 2: Source — GPIO switch
+ *           Bit 3: Source — CAN command (estopMode==1)
+ */
+static void sendEstopStatus(void) {
+  uint8_t txBuf[8] = {0};
+
+  uint8_t flags = ESTOP_GetSourceFlags();
+
+  canPack(txBuf, &kxCanSignalEstopCmd,
+          (float)ESTOP_IsActive());
+  canPack(txBuf, &kxCanSignalEstopCommFrameUser,
+          (float)((flags & ESTOP_SRC_CAN_COMM_LOSS) ? 1 : 0));
+  canPack(txBuf, &kxCanSignalEstopTrig,
+          (float)((flags & ESTOP_SRC_GPIO) ? 1 : 0));
+  canPack(txBuf, &kxCanSignalEstopCanCmd,
+          (float)((flags & ESTOP_SRC_CAN_CMD) ? 1 : 0));
+
+  FDCAN_TxHeaderTypeDef txHeader;
+
+  txHeader.Identifier = CAN_ID_FAULT_GEN;
+  txHeader.IdType = FDCAN_STANDARD_ID;
+  txHeader.TxFrameType = FDCAN_DATA_FRAME;
+  txHeader.DataLength = FDCAN_DLC_BYTES_8;
+  txHeader.ErrorStateIndicator = FDCAN_ESI_ACTIVE;
+  txHeader.BitRateSwitch = FDCAN_BRS_OFF;
+  txHeader.FDFormat = FDCAN_CLASSIC_CAN;
+  txHeader.TxEventFifoControl = FDCAN_NO_TX_EVENTS;
+  txHeader.MessageMarker = 0;
+
+  CAN_TransmitRetry(&hfdcan1, &txHeader, txBuf);
+}
+
+/**
+ * @brief  Send fault report on CAN ID 0x201 (FAULT_AXLE) — 1000ms rate.
+ *         Packs per-node ASI CommLoss flags.
  */
 static void sendFaultReport(void) {
   uint8_t txBuf[8] = {0};
 
   /* Pack ASI CommLoss flags */
-  canPack(txBuf, &kxCanSignalFaultFrameCommAsiFR,
+  canPack(txBuf, &kxCanSignalFaultCommMotorFr,
           (float)asiHeartbeat[ASI_NODE_INDEX_FR].ucCommLoss);
-  canPack(txBuf, &kxCanSignalFaultFrameCommAsiFL,
+  canPack(txBuf, &kxCanSignalFaultCommMotorFl,
           (float)asiHeartbeat[ASI_NODE_INDEX_FL].ucCommLoss);
-  canPack(txBuf, &kxCanSignalFaultFrameCommAsiRR,
+  canPack(txBuf, &kxCanSignalFaultCommMotorRr,
           (float)asiHeartbeat[ASI_NODE_INDEX_RR].ucCommLoss);
-  canPack(txBuf, &kxCanSignalFaultFrameCommAsiRL,
+  canPack(txBuf, &kxCanSignalFaultCommMotorRl,
           (float)asiHeartbeat[ASI_NODE_INDEX_RL].ucCommLoss);
 
   FDCAN_TxHeaderTypeDef txHeader;
 
-  txHeader.Identifier = CAN_ID_FAULT_GEN;
+  txHeader.Identifier = CAN_ID_FAULT_AXLE;
   txHeader.IdType = FDCAN_STANDARD_ID;
   txHeader.TxFrameType = FDCAN_DATA_FRAME;
   txHeader.DataLength = FDCAN_DLC_BYTES_8;
@@ -268,6 +316,23 @@ static void sendFaultReport(void) {
  *         throttle commands based on PRND and accelerator pedal.
  */
 static void processDriveCommand(void) {
+
+  /* ---- ESTOP override (REQ-ESTOP-003b/c) ----
+   * When ESTOP is active: force motors OFF with zero throttle/speed,
+   * send the safe commands, and skip normal PRND / steering logic. */
+  if (ESTOP_IsActive()) {
+    remoteState = (float)ASI_REMOTE_STATE_OFF;
+    speedRegulatorMode = 0.0f;
+    throttleCmdFR = 0.0f;
+    throttleCmdFL = 0.0f;
+    throttleCmdRR = 0.0f;
+    throttleCmdRL = 0.0f;
+    speedCommand = 0.0f;
+    regenTorque = 0.0f;
+    sendAsiCmd(); // Still send safe commands to motors every cycle 
+    return;       // Skip steering and normal PRND logic            
+  }
+
   float fAccelPedal = vcuAped;
   float fBrakePedal = vcuBped;
   uint8_t ucPrnd = (uint8_t)vcuPrnd;

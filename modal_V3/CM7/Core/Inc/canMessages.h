@@ -103,8 +103,8 @@ extern "C" {
 /******************************************************************************
  * Data Identifiers (offsets)
  *****************************************************************************/
-#define CAN_ID_BASE_FAULT_GEN 0x00
-#define CAN_ID_BASE_FAULT_AXLE 0x01
+#define CAN_ID_BASE_FAULT_GEN 0x04  /* 0x204 — moved from 0x00 to avoid CANopen range */
+#define CAN_ID_BASE_FAULT_AXLE 0x03
 #define CAN_ID_BASE_FAULT_RC 0x02
 #define CAN_ID_BASE_FAULT_HMI 0x0F
 #define CAN_ID_BASE_DATA_POWER 0x30
@@ -351,11 +351,17 @@ extern "C" {
  *float}
  *****************************************************************************/
 
-/* --- CAN_ID_FAULT_GEN --- */
+/* --- CAN_ID_FAULT_GEN (0x200) ---
+ *   Bit 0: ESTOP active (OR of all sources)
+ *   Bit 1: ESTOP source — CAN comm loss
+ *   Bit 2: ESTOP source — GPIO switch
+ *   Bit 3: ESTOP source — CAN command (estopMode==1 in 0x220)
+ */
 static const CanSignal_TypeDef kxCanSignalEstopCmd = {1, 0, 0, 1, 1, 0, 0};
 static const CanSignal_TypeDef kxCanSignalEstopCommFrameUser = {1, 0, 1, 1,
                                                                 1, 0, 0};
 static const CanSignal_TypeDef kxCanSignalEstopTrig = {1, 0, 2, 1, 1, 0, 0};
+static const CanSignal_TypeDef kxCanSignalEstopCanCmd = {1, 0, 3, 1, 1, 0, 0};
 static const CanSignal_TypeDef kxCanSignalFaultFrameCommUser0 = {1, 0, 16, 1,
                                                                  1, 0, 0};
 static const CanSignal_TypeDef kxCanSignalFaultFrameCommUser1 = {1, 0, 17, 1,
@@ -373,13 +379,13 @@ static const CanSignal_TypeDef kxCanSignalFaultFrameCommBms = {1, 0, 22, 1,
 static const CanSignal_TypeDef kxCanSignalFaultFrameCommRc = {1, 0, 23, 1,
                                                               1, 0, 0};
 static const CanSignal_TypeDef kxCanSignalFaultFrameCommAsiFR = {1, 0, 24, 1,
-                                                                  1, 0, 0};
+                                                                 1, 0, 0};
 static const CanSignal_TypeDef kxCanSignalFaultFrameCommAsiFL = {1, 0, 25, 1,
-                                                                  1, 0, 0};
+                                                                 1, 0, 0};
 static const CanSignal_TypeDef kxCanSignalFaultFrameCommAsiRR = {1, 0, 26, 1,
-                                                                  1, 0, 0};
+                                                                 1, 0, 0};
 static const CanSignal_TypeDef kxCanSignalFaultFrameCommAsiRL = {1, 0, 27, 1,
-                                                                  1, 0, 0};
+                                                                 1, 0, 0};
 
 /* --- CAN_ID_FAULT_AXLE --- */
 static const CanSignal_TypeDef kxCanSignalErrSteerInitF = {1, 0, 0, 1, 1, 0, 0};
