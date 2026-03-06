@@ -38,7 +38,7 @@ extern "C" {
 /******************************************************************************
  * Timing
  *****************************************************************************/
-#define ESTOP_COMM_TIMEOUT_MS   500   /* No 0x220 for this long → comm loss */
+#define ESTOP_COMM_TIMEOUT_MS   500   /* No 0x220/0x221 for this long → comm loss */
 
 /******************************************************************************
  * Source flags (bitmask)
@@ -46,7 +46,7 @@ extern "C" {
 #define ESTOP_SRC_NONE          0x00
 #define ESTOP_SRC_GPIO          0x01  /* Physical switch closed             */
 #define ESTOP_SRC_CAN_CMD       0x02  /* estopMode == 1 in 0x220           */
-#define ESTOP_SRC_CAN_COMM_LOSS 0x04  /* No 0x220 received within timeout  */
+#define ESTOP_SRC_CAN_COMM_LOSS 0x04  /* No 0x220/0x221 within timeout     */
 
 /******************************************************************************
  * State structure
@@ -55,7 +55,7 @@ typedef struct {
   volatile uint8_t  ucSourceFlags;   /* OR of ESTOP_SRC_* bits             */
   volatile uint8_t  ucActive;        /* 1 = ESTOP active, 0 = normal       */
   volatile uint8_t  ucCanEstopMode;  /* Last estopMode value from 0x220    */
-  volatile uint32_t ulLastRxTick;    /* osKernelGetTickCount of last 0x220 */
+  volatile uint32_t ulLastRxTick;    /* osKernelGetTickCount of last 0x220/0x221 */
   volatile uint8_t  ucCommLoss;      /* 1 = comm lost                      */
   volatile uint8_t  ucGpioState;     /* 1 = switch closed (ESTOP pressed)  */
 } EstopState_t;
@@ -77,14 +77,16 @@ extern EstopState_t estopState;
 void ESTOP_Init(void);
 
 /**
- * @brief  Process the CAN estopMode field from a received 0x220 message.
+ * @brief  Process the CAN estopMode field from a received 0x220 or 0x221 message.
  *         Called from ISR context (HAL_FDCAN_RxFifo0Callback).
+ *         Both RC (0x220) and Autonomy (0x221) share the same data format
+ *         and both reset the comm timer to prevent comm-loss ESTOP.
  * @param  data  Pointer to 8-byte CAN data payload
  */
 void ESTOP_ProcessRxMessage(uint8_t *data);
 
 /**
- * @brief  Check for CAN communication timeout (no 0x220 within deadline).
+ * @brief  Check for CAN communication timeout (no 0x220/0x221 within deadline).
  *         Call periodically from a task (e.g. every 100 ms).
  */
 void ESTOP_CheckCommTimeout(void);

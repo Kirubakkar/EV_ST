@@ -24,12 +24,23 @@ extern FDCAN_HandleTypeDef hfdcan1;
 static osThreadId_t telems100msTaskHandle;
 static osThreadId_t telems1000msTaskHandle;
 
-/* Extracted signals from CmdDrive (0x220) - written from ISR, read from tasks
- */
+/* Extracted signals from CmdDrive RC (0x220) — written from ISR, read from tasks */
 static volatile float vcuSteerAngle = 0.0f;
 static volatile float vcuAped = 0.0f;
 static volatile float vcuPrnd = 0.0f;
 static volatile float vcuBped = 0.0f;
+
+/* Extracted signals from CmdDrive Autonomy (0x221) — same format as 0x220 */
+static volatile float autoSteerAngle = 0.0f;
+static volatile float autoAped = 0.0f;
+static volatile float autoPrnd = 0.0f;
+static volatile float autoBped = 0.0f;
+
+/* Drive source selection: RC (0x220) takes priority over Autonomy (0x221).
+ * When RC is active (received within timeout), its data is used exclusively.
+ * When RC times out, autonomy data is used instead. */
+static volatile uint32_t ulLastRcTick = 0;
+static volatile uint8_t ucRcActive = 0;
 
 /* Drive command state */
 #define ASI_MAX_MOTOR_CURRENT 100.0f
@@ -103,7 +114,29 @@ void VCU_ProcessRxMessage(uint32_t stdId, uint8_t *data, uint8_t dlc) {
     vcuPrnd = canExtract(data, &kxCanSignalPrnd);
     vcuBped = canExtract(data, &kxCanSignalBped);
 
+    /* Mark RC as active source */
+    ulLastRcTick = osKernelGetTickCount();
+    ucRcActive = 1;
+
     /* Process ESTOP fields from 0x220 (resets comm timer, reads estopMode) */
+    ESTOP_ProcessRxMessage(data);
+  }
+
+  if (stdId == CAN_ID_CMD_DRIVE_AUTONOMY) {
+    /* Autonomy drive command (0x221) — same format as 0x220 */
+    float rawAngle = canExtract(data, &kxCanSignalSteerAng);
+    if (rawAngle > 35.0f) {
+      rawAngle = 35.0f;
+    } else if (rawAngle < -35.0f) {
+      rawAngle = -35.0f;
+    }
+    autoSteerAngle = rawAngle;
+    autoAped = canExtract(data, &kxCanSignalAped);
+    autoPrnd = canExtract(data, &kxCanSignalPrnd);
+    autoBped = canExtract(data, &kxCanSignalBped);
+
+    /* 0x221 also resets ESTOP comm timer — prevents comm-loss ESTOP
+     * when operating under autonomy without RC */
     ESTOP_ProcessRxMessage(data);
   }
 
@@ -133,11 +166,20 @@ static void vTaskTelems100ms(void *argument) {
 
   for (;;) {
     /* ESTOP checks — run before drive command processing */
-   	ESTOP_CheckGpioSwitch();
+    ESTOP_CheckGpioSwitch();
     ESTOP_CheckCommTimeout();
 
     processDriveCommand();
-    sendPosition(vcuSteerAngle);
+
+    /* Send steering angle from active source (RC priority over autonomy) */
+    uint32_t ulNow = osKernelGetTickCount();
+    float fSteerCmd;
+    if (ucRcActive && (ulNow - ulLastRcTick) < ESTOP_COMM_TIMEOUT_MS) {
+      fSteerCmd = vcuSteerAngle;
+    } else {
+      fSteerCmd = autoSteerAngle;
+    }
+    sendPosition(fSteerCmd);
 
     osDelay(100);
   }
@@ -166,10 +208,23 @@ static void vTaskTelems1000ms(void *argument) {
 static void sendDriveData(void) {
   uint8_t txBuf[8] = {0};
 
-  /* Pack already-extracted signals into TX buffer */
-  canPack(txBuf, &kxCanSignalSteerAng, vcuSteerAngle);
-  canPack(txBuf, &kxCanSignalAped, vcuAped);
-  canPack(txBuf, &kxCanSignalPrnd, vcuPrnd);
+  /* Report active source data (RC takes priority over autonomy) */
+  uint32_t ulNow = osKernelGetTickCount();
+  float fReportSteer, fReportAped, fReportPrnd;
+  if (ucRcActive && (ulNow - ulLastRcTick) < ESTOP_COMM_TIMEOUT_MS) {
+    fReportSteer = vcuSteerAngle;
+    fReportAped = vcuAped;
+    fReportPrnd = vcuPrnd;
+  } else {
+    fReportSteer = autoSteerAngle;
+    fReportAped = autoAped;
+    fReportPrnd = autoPrnd;
+  }
+
+  /* Pack active-source signals into TX buffer */
+  canPack(txBuf, &kxCanSignalSteerAng, fReportSteer);
+  canPack(txBuf, &kxCanSignalAped, fReportAped);
+  canPack(txBuf, &kxCanSignalPrnd, fReportPrnd);
 
   /* Transmit on CAN */
   FDCAN_TxHeaderTypeDef txHeader;
@@ -329,13 +384,32 @@ static void processDriveCommand(void) {
     throttleCmdRL = 0.0f;
     speedCommand = 0.0f;
     regenTorque = 0.0f;
-    sendAsiCmd(); // Still send safe commands to motors every cycle 
-    return;       // Skip steering and normal PRND logic            
+    sendAsiCmd(); // Still send safe commands to motors every cycle
+    return;       // Skip steering and normal PRND logic
   }
 
-  float fAccelPedal = vcuAped;
-  float fBrakePedal = vcuBped;
-  uint8_t ucPrnd = (uint8_t)vcuPrnd;
+  /* ---- Drive source selection ----
+   * RC (0x220) takes priority over Autonomy (0x221).
+   * If RC was received within ESTOP_COMM_TIMEOUT_MS, use RC data.
+   * Otherwise fall back to autonomy data. */
+  float fAccelPedal;
+  float fBrakePedal;
+  uint8_t ucPrnd;
+
+  uint32_t ulNow = osKernelGetTickCount();
+  if (ucRcActive && (ulNow - ulLastRcTick) < ESTOP_COMM_TIMEOUT_MS) {
+    /* RC active — use RC data */
+    fAccelPedal = vcuAped;
+    fBrakePedal = vcuBped;
+    ucPrnd = (uint8_t)vcuPrnd;
+  } else {
+    /* RC inactive — fall back to autonomy data */
+    ucRcActive = 0;
+    fAccelPedal = autoAped;
+    fBrakePedal = autoBped;
+    ucPrnd = (uint8_t)autoPrnd;
+  }
+
   float fRightMultiplier = -1.0f;
   float fLeftMultiplier = 1.0f;
 

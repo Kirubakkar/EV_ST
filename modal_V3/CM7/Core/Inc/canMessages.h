@@ -35,7 +35,7 @@ extern "C" {
 #define CAN_ID_BASE_CMD_POWER 0x10
 #define CAN_ID_BASE_CMD_RELAY_CONTROL 0x11
 #define CAN_ID_BASE_CMD_DRIVE 0x20
-#define CAN_ID_BASE_CMD_INDIV_AXLE 0x21
+#define CAN_ID_BASE_CMD_DRIVE_AUTONOMY 0x21
 #define CAN_ID_BASE_CMD_AXLE_F 0x22
 #define CAN_ID_BASE_CMD_AXLE_R 0x23
 #define CAN_ID_BASE_CMD_WHEEL_RPM 0x24
@@ -67,7 +67,8 @@ extern "C" {
 #define CAN_ID_CMD_RELAY_CONTROL                                               \
   (CAN_ID_BASE_MODAL + CAN_ID_BASE_CMD_RELAY_CONTROL)
 #define CAN_ID_CMD_DRIVE (CAN_ID_BASE_MODAL + CAN_ID_BASE_CMD_DRIVE)
-#define CAN_ID_CMD_INDIV_AXLE (CAN_ID_BASE_MODAL + CAN_ID_BASE_CMD_INDIV_AXLE)
+#define CAN_ID_CMD_DRIVE_AUTONOMY                                              \
+  (CAN_ID_BASE_MODAL + CAN_ID_BASE_CMD_DRIVE_AUTONOMY)
 #define CAN_ID_CMD_AXLE_F (CAN_ID_BASE_MODAL + CAN_ID_BASE_CMD_AXLE_F)
 #define CAN_ID_CMD_AXLE_R (CAN_ID_BASE_MODAL + CAN_ID_BASE_CMD_AXLE_R)
 #define CAN_ID_CMD_WHEEL_RPM (CAN_ID_BASE_MODAL + CAN_ID_BASE_CMD_WHEEL_RPM)
@@ -225,7 +226,7 @@ extern "C" {
 #define CAN_DLC_CMD_POWER 8
 #define CAN_DLC_CMD_RELAY_CONTROL 8
 #define CAN_DLC_CMD_DRIVE 8
-#define CAN_DLC_CMD_INDIV_AXLE 8
+#define CAN_DLC_CMD_DRIVE_AUTONOMY 8
 #define CAN_DLC_CMD_AXLE_F 8
 #define CAN_DLC_CMD_AXLE_R 8
 #define CAN_DLC_CMD_WHEEL_RPM 8
@@ -286,7 +287,7 @@ extern "C" {
 #define CAN_PERIOD_MS_CMD_POWER CAN_PERIOD_MS_10
 #define CAN_PERIOD_MS_CMD_RELAY_CONTROL CAN_PERIOD_MS_1000
 #define CAN_PERIOD_MS_CMD_DRIVE CAN_PERIOD_MS_10
-#define CAN_PERIOD_MS_CMD_INDIV_AXLE CAN_PERIOD_MS_10
+#define CAN_PERIOD_MS_CMD_DRIVE_AUTONOMY CAN_PERIOD_MS_10
 #define CAN_PERIOD_MS_CMD_AXLE_F CAN_PERIOD_MS_10
 #define CAN_PERIOD_MS_CMD_AXLE_R CAN_PERIOD_MS_10
 #define CAN_PERIOD_MS_CMD_WHEEL_RPM CAN_PERIOD_MS_10
@@ -508,19 +509,11 @@ static const CanSignal_TypeDef kxCanSignalDriveMode = /* Drive mode */
 static const CanSignal_TypeDef kxCanSignalSteerMode = /* Steering mode */
     {1, 0, 56, 4, 1, 0, 0};
 
-/* --- CAN_ID_CMD_INDIV_AXLE --- */
-static const CanSignal_TypeDef
-    kxCanSignalBpedF = /* Front brake pedal 0.0:100.0 */
-    {0.0625f, 0, 0, 16, 1, 0, 0};
-static const CanSignal_TypeDef
-    kxCanSignalSteerAngF = /* Front steering angle -90.00:90.00 */
-    {0.0078125f, 0, 16, 16, 1, 1, 0};
-static const CanSignal_TypeDef
-    kxCanSignalBpedR = /* Rear brake pedal 0.0:100.0 */
-    {0.0625f, 0, 32, 16, 1, 0, 0};
-static const CanSignal_TypeDef
-    kxCanSignalSteerAngR = /* Rear steering angle -90.00:90.00 */
-    {0.0078125f, 0, 48, 16, 1, 1, 0};
+/* --- CAN_ID_CMD_DRIVE_AUTONOMY (0x221) ---
+ *     Same data format as CAN_ID_CMD_DRIVE (0x220).
+ *     Uses kxCanSignalAped, kxCanSignalBped, kxCanSignalSteerAng,
+ *     kxCanSignalPrnd, kxCanSignalEstopMode signal definitions above.
+ */
 
 /* --- CAN_ID_*_AXLE_* (data feedback) --- */
 static const CanSignal_TypeDef

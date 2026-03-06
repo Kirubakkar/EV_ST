@@ -12,7 +12,8 @@
  *                   the motor drive loop is overridden to safe outputs.
  *
  *                   On boot the system starts in comm-loss ESTOP so that
- *                   motors remain safe until the first valid 0x220 arrives.
+ *                   motors remain safe until the first valid 0x220 or
+ *                   0x221 arrives.
  ******************************************************************************
  */
 
@@ -83,7 +84,8 @@ void ESTOP_Init(void) {
   HAL_GPIO_Init(ESTOP_RELAY2_GPIO_Port, &gpioInit);
   HAL_GPIO_WritePin(ESTOP_RELAY2_GPIO_Port, ESTOP_RELAY2_Pin, GPIO_PIN_RESET);
 
-  /* --- State: boot in comm-loss ESTOP (safe default) --- */
+  /* --- State: boot in comm-loss ESTOP (safe default) ---
+   *     Safe until first 0x220 or 0x221 arrives. */
   estopState.ucSourceFlags = ESTOP_SRC_CAN_COMM_LOSS;
   estopState.ucActive = 1;
   estopState.ucCanEstopMode = 0;
@@ -96,7 +98,7 @@ void ESTOP_Init(void) {
 }
 
 /**
- * @brief  Process estopMode from a received 0x220 CAN message.
+ * @brief  Process estopMode from a received 0x220 or 0x221 CAN message.
  *         Called from ISR context.
  *
  *         - Extracts kxCanSignalEstopMode (bits 50-51)
@@ -105,7 +107,10 @@ void ESTOP_Init(void) {
  *         - Resets the comm timer → clears ESTOP_SRC_CAN_COMM_LOSS
  *         - Calls ESTOP_Evaluate()
  *
- * @param  data  Pointer to 8-byte CAN data payload of 0x220
+ *         Both RC (0x220) and Autonomy (0x221) share the same data format
+ *         and both keep the comm timer alive.
+ *
+ * @param  data  Pointer to 8-byte CAN data payload of 0x220 or 0x221
  */
 void ESTOP_ProcessRxMessage(uint8_t *data) {
   /* Extract estopMode field from 0x220 */
@@ -130,7 +135,7 @@ void ESTOP_ProcessRxMessage(uint8_t *data) {
 /**
  * @brief  Check for CAN communication timeout.
  *
- *         If the elapsed time since the last 0x220 exceeds
+ *         If the elapsed time since the last 0x220 or 0x221 exceeds
  *         ESTOP_COMM_TIMEOUT_MS, set the comm-loss source flag.
  *         If a message has arrived since, clear it.
  *
