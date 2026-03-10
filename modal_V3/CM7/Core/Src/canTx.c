@@ -28,8 +28,11 @@ HAL_StatusTypeDef CAN_TransmitRetry(FDCAN_HandleTypeDef *hfdcan,
 
     /* HAL_ERROR means a peripheral issue (not just FIFO full) */
     if (status == HAL_ERROR) {
-      /* Check if it was a FIFO full condition by looking at error code */
-      if (hfdcan->ErrorCode == HAL_FDCAN_ERROR_FIFO_FULL) {
+      /* Check if FIFO full bit is set (use & not == because HAL accumulates
+       * error flags with |= — other bits may also be set) */
+      if (hfdcan->ErrorCode & HAL_FDCAN_ERROR_FIFO_FULL) {
+        /* Clear the FIFO full flag so it doesn't persist */
+        hfdcan->ErrorCode &= ~HAL_FDCAN_ERROR_FIFO_FULL;
         /* FIFO full — wait and retry */
         osDelay(CAN_TX_RETRY_DELAY_MS);
         continue;

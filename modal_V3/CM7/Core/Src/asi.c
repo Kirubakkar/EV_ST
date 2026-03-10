@@ -42,6 +42,10 @@ void asiInit(void) {
 void asiNodeInit(uint8_t nodeId) {
   uint16_t val16;
 
+  /* Sensor mode — Hybrid (sensored start, sensorless run) */
+  val16 = (uint16_t)ASI_SENSOR_HYBRID;
+  SDO_Write(&hfdcan1, nodeId, xODEntrySensorMode, (uint8_t *)&val16);
+
   /* Control loop */
   val16 = (uint16_t)kfMotorControllerKi;
   SDO_Write(&hfdcan1, nodeId, xODEntrySpeedRegulatorKi, (uint8_t *)&val16);

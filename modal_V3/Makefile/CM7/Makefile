@@ -78,7 +78,8 @@ C_SOURCES =  \
 ../../CM7/Core/Src/canOpen.c \
 ../../CM7/Core/Src/asi.c \
 ../../CM7/Core/Src/steering.c \
-../../CM7/Core/Src/vcu.c
+../../CM7/Core/Src/vcu.c \
+../../CM7/Core/Src/estop.c
 
 # ASM sources
 ASM_SOURCES =  \

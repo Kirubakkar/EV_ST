@@ -268,14 +268,11 @@ static void sendAsiNodeCmd(uint8_t nodeId, float throttleCmd, float speedCmd) {
   txHeader.MessageMarker = 0;
 
   CAN_TransmitRetry(&hfdcan1, &txHeader, stateData);
-  uint16_t val16 = (uint16_t)regenTorque;
-  SDO_Write(&hfdcan1, nodeId, xODEntryMaximumBrakingTorque, (uint8_t *)&val16);
-
   /* --- Command message (DLC 8) --- */
   uint8_t cmdData[8] = {0};
 
   canPack(cmdData, &kxCanSignalAsiMaxMotorCurrent, ASI_MAX_MOTOR_CURRENT);
-  canPack(cmdData, &kxCanSignalAsiMaxBrakeCurrent, ASI_MAX_REGEN_CURRENT);
+  canPack(cmdData, &kxCanSignalAsiMaxBrakeCurrent, regenTorque);
   canPack(cmdData, &kxCanSignalAsiTorqueCommand, throttleCmd);
   canPack(cmdData, &kxCanSignalAsiSpeedCommand, speedCmd);
 
@@ -406,12 +403,14 @@ static void processDriveCommand(void) {
     /* RC inactive — fall back to autonomy data */
     ucRcActive = 0;
     fAccelPedal = autoAped;
-    fBrakePedal = autoBped;
+    if (fAccelPedal == 0.0f) {
+      fBrakePedal = 100.0f;
+    } else {
+      fBrakePedal = 0.0f;
+    }
+
     ucPrnd = (uint8_t)autoPrnd;
   }
-
-  float fRightMultiplier = -1.0f;
-  float fLeftMultiplier = 1.0f;
 
   regenTorque = fBrakePedal;
 
@@ -453,7 +452,6 @@ static void processDriveCommand(void) {
     } else {
       remoteState = 2.0f;
       speedRegulatorMode = 2.0f;
-      fAccelPedal = vcuAped;
       speedCommand = fAccelPedal;
     }
     break;
@@ -462,10 +460,10 @@ static void processDriveCommand(void) {
     break;
   }
 
-  throttleCmdFR = fRightMultiplier * fAccelPedal;
-  throttleCmdFL = fLeftMultiplier * fAccelPedal;
-  throttleCmdRR = fRightMultiplier * fAccelPedal;
-  throttleCmdRL = fLeftMultiplier * fAccelPedal;
+  throttleCmdFR = fAccelPedal;
+  throttleCmdFL = fAccelPedal;
+  throttleCmdRR = fAccelPedal;
+  throttleCmdRL = fAccelPedal;
 
   sendAsiCmd();
 }
